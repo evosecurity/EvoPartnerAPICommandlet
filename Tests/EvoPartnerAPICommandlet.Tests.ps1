@@ -99,7 +99,7 @@ Describe 'EvoPartnerAPICommandlet module' {
             Mock -CommandName Invoke-RestMethod -ModuleName EvoPartnerAPICommandlet -ParameterFilter { $Uri -like '*/v1/tenants*' } -MockWith {
                 [pscustomobject]@{
                     success    = $true
-                    data       = @([pscustomobject]@{ id = 't-1' })
+                    data       = @([pscustomobject]@{ id = 't-1'; name = 'acme'; displayName = 'Acme Corp' })
                     pagination = [pscustomobject]@{ page = 1; totalPages = 1 }
                 }
             }
@@ -116,8 +116,8 @@ Describe 'EvoPartnerAPICommandlet module' {
                                 enabled               = $true
                                 tenant_scope          = [pscustomobject]@{ all_tenants = $false; tenant_ids = @('t-1', $null, 't-2') }
                                 recipient_lists       = [pscustomobject]@{
-                                    users       = @([pscustomobject]@{ id = 'u-1' }, [pscustomobject]@{ id = $null })
-                                    groups      = @([pscustomobject]@{ id = 'g-1' })
+                                    users       = @([pscustomobject]@{ id = 'u-1'; name = 'Jane Doe'; email = 'jane@example.com' }, [pscustomobject]@{ id = $null })
+                                    groups      = @([pscustomobject]@{ id = 'g-1'; name = 'Helpdesk' })
                                     role_groups = @([pscustomobject]@{ uuid = 'rg-1'; name = 'Admins' }, [pscustomobject]@{ uuid = 'rg-gone'; name = $null })
                                     roles       = @()
                                     emails      = @('soc@example.com')
@@ -154,7 +154,16 @@ Describe 'EvoPartnerAPICommandlet module' {
             @($result.rules).Count | Should -Be 1
             $result.rules[0].delivery_channel | Should -Be 'email'
             @($warnings).Count | Should -Be 1
-            "$($warnings[0])" | Should -BeLike "*'in_app'*deleted or deactivated*"
+            "$($warnings[0])" | Should -BeLike "*'elevation.request_pending'*1 rule(s) left out*in_app: every tenant*"
+        }
+
+        It 'Get-EvoNotificationTypeRule shows tenant and recipient names, not ids' {
+            $result = Get-EvoNotificationTypeRule -Key 'elevation.request_pending' -WarningAction SilentlyContinue
+            $rule = $result.rules[0]
+            $rule.tenants | Should -Be 'Acme Corp'
+            $rule.recipients | Should -Be 'user: Jane Doe <jane@example.com>; group: Helpdesk; role group: Admins; email: soc@example.com'
+            $result.rule_count | Should -Be 1
+            $rule.recipient_spec.user_ids | Should -Be @('u-1')
         }
 
         It 'Get-EvoNotificationTypeRule reads the active tenant list once' {
