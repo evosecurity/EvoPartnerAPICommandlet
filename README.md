@@ -918,7 +918,8 @@ Set-EvoNotificationTypeRule -Key 'elevation.request_pending' -ClearRules
 - Sending no rules deletes them all, so `Set-EvoNotificationTypeRule` requires `-Rule` or `-ClearRules`.
 - Changes are applied asynchronously. Poll the returned operation with `Get-EvoAsyncOperation`, then read the result with `Get-EvoNotificationTypeRule`. The last request processed wins.
 - Recipients use the same ids as the rest of the API: user, group and role ids, role group ids, and tenant ids in `tenant_scope.tenant_ids`.
-- `Get-EvoNotificationTypeRule` leaves out recipients and tenants that were deleted or deactivated since a rule was saved, because the API refuses them on save. A rule with none left can't be saved and notifies nobody, so it is left out with a warning.
+- `Get-EvoNotificationTypeRule` leaves out recipients and tenants that were deleted or deactivated since a rule was saved, because the API refuses them on save. A rule with none left can't be saved and notifies nobody, so it is left out; one warning per type says how many (`-Verbose` lists them).
+- Rules display as channel, enabled, tenants and recipients, with names. The ids (`recipient_spec`, `tenant_scope`) and the resolved `recipient_lists` are still on the object: `$rule | Format-List *`. The API stores one rule per recipient per channel, so a configured type can have several.
 
 ---
 

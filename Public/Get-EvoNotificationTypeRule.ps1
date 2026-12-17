@@ -15,7 +15,15 @@ function Get-EvoNotificationTypeRule {
         sends. Recipients and tenants deleted or deactivated since the rule
         was saved are left out of recipient_spec and tenant_scope, because
         the API refuses them on save. A rule with none left notifies nobody
-        and cannot be saved, so it is left out with a warning.
+        and cannot be saved, so it is left out; one warning per notification
+        type says how many (use -Verbose for each).
+
+        Each rule is shown as delivery_channel, enabled, tenants and
+        recipients, with tenant and recipient names. Use
+        Format-List * (or .recipient_lists, .recipient_spec,
+        .tenant_scope) for the full detail. The API stores one rule per
+        recipient per channel, so a type configured in the portal can have
+        several rules.
 
         When a rule is scoped to specific tenants, the active tenant list
         (Get-EvoTenant -All) is read once to find deactivated ones.
@@ -50,6 +58,7 @@ function Get-EvoNotificationTypeRule {
         $keys = [System.Collections.Generic.List[string]]::new()
         # Loaded on first use: only rules scoped to specific tenants need it.
         $activeTenantIds = $null
+        $tenantNames = @{}
     }
 
     process {
@@ -93,24 +102,36 @@ function Get-EvoNotificationTypeRule {
                 }
 
                 $data = $rulesByKey[$k]
+                $dropped = [System.Collections.Generic.List[string]]::new()
                 $rules = foreach ($rule in @($data.rules)) {
                     if ($null -eq $rule) { continue }
 
                     # /v1/tenants lists active tenants only; the PATCH refuses deactivated ones.
                     if ($null -eq $activeTenantIds -and @($rule.tenant_scope.tenant_ids | Where-Object { $null -ne $_ }).Count -gt 0) {
                         $activeTenantIds = [System.Collections.Generic.HashSet[string]]::new()
-                        Get-EvoTenant -All -Limit 100 | ForEach-Object { [void]$activeTenantIds.Add("$($_.id)") }
+                        Get-EvoTenant -All -Limit 100 | ForEach-Object {
+                            [void]$activeTenantIds.Add("$($_.id)")
+                            $tenantNames["$($_.id)"] = if ($_.displayName) { $_.displayName } else { $_.name }
+                        }
                     }
 
-                    ConvertTo-EvoNotificationRuleInput -Rule $rule -ActiveTenantIds $activeTenantIds
+                    ConvertTo-EvoNotificationRuleInput -Rule $rule -ActiveTenantIds $activeTenantIds -TenantNames $tenantNames -Dropped $dropped
+                }
+
+                if ($dropped.Count -gt 0) {
+                    $summary = ($dropped | Group-Object | ForEach-Object { "$($_.Count) x $($_.Name)" }) -join '; '
+                    Write-Warning "Notification type '$k': $($dropped.Count) rule(s) left out as they notify nobody ($summary). Use -Verbose for details."
                 }
                 $result = [pscustomobject][ordered]@{
                     NotificationTypeKey = $k
                     enabled             = $data.enabled
                     psa_enabled         = $data.psa_enabled
                     rules               = @($rules)
+                    rule_count          = @($rules).Count
                 }
                 $result.PSObject.TypeNames.Insert(0, 'Evo.NotificationTypeRule')
+                $typeSet = [System.Management.Automation.PSPropertySet]::new('DefaultDisplayPropertySet', [string[]]@('NotificationTypeKey', 'enabled', 'psa_enabled', 'rule_count'))
+                $result | Add-Member -MemberType MemberSet -Name 'PSStandardMembers' -Value ([System.Management.Automation.PSMemberInfo[]]@($typeSet)) -Force
                 Write-Output $result
             }
         }
